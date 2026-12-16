@@ -32,7 +32,7 @@ Falta o ~/.config/life360/config.json. Para criar, rode isto e cole o token
   read -rsp "Token: " T && echo
   (umask 077; T="$T" python3 -c '
   import json, os
-  print(json.dumps({"token": os.environ["T"], "interval": 60}, indent=2))' \
+  print(json.dumps({"token": os.environ["T"]}, indent=2))' \
     > ~/.config/life360/config.json); unset T
 
 Depois rode este instalador de novo.

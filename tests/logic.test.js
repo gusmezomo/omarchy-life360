@@ -80,6 +80,12 @@ test("isStale after three expected intervals without success", () => {
   eq(L.isStale(state({ status: "starting", updatedAt: NOW - 9000, lastSuccessAt: NOW - 9000, nextPollAt: NOW }), NOW), true)
 })
 
+test("refreshAt", () => {
+  eq(L.refreshAt(state()), NOW + 30)
+  eq(L.refreshAt(state({ status: "rate_limited", nextPollAt: NOW + 600 })), NOW + 600)
+  eq([L.refreshAt(state({ updatedAt: null })), L.refreshAt(null)], [0, 0])
+})
+
 test("memberStatus", () => {
   const status = extra => L.memberStatus(member(extra), NOW, t)
   eq(status(), "Casa · desde 14:32")

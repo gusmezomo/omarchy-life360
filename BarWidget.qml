@@ -39,13 +39,18 @@ BarWidget {
     : Logic.statusText(snapshot, serviceOn, now, strings.t)
   readonly property string updatedText: Logic.updatedText(snapshot, now, strings.t)
 
+  readonly property bool canRefresh: serviceOn && now >= Logic.refreshAt(snapshot)
+
   readonly property color fg: Commons.Color.popups.text
   readonly property color fgDim: Util.alpha(fg, 0.65)
 
   function close() { popupOpen = false }
   function toggle() { popupOpen = !popupOpen }
   function touch() { now = Date.now() / 1000 }
-  function refresh() { Util.execArgv(["systemctl", "--user", "reload", "life360d"]) }
+  function refresh() {
+    touch()
+    if (canRefresh) Util.execArgv(["systemctl", "--user", "reload", "life360d"])
+  }
   function checkService() { serviceCheck.running = true }
 
   // Enabled or disabled as well as started or stopped, so the choice outlives
@@ -74,6 +79,7 @@ BarWidget {
     snapshot = Logic.parseState(text)
     loaded = true
     staleTimer.schedule()
+    refreshTimer.schedule()
     var events = Logic.eventsToNotify(snapshot, {
       notifyArrive: setting("notifyArrive", true),
       notifyLeave: setting("notifyLeave", true)
@@ -128,6 +134,18 @@ BarWidget {
       root.checkService()
       schedule()
     }
+  }
+
+  // Fires once, to give the refresh button back.
+  Timer {
+    id: refreshTimer
+    function schedule() {
+      var wait = Logic.refreshAt(root.snapshot) - root.now
+      if (wait <= 0) { stop(); return }
+      interval = Math.ceil(wait * 1000) + 50
+      restart()
+    }
+    onTriggered: root.touch()
   }
 
   // Keeps "5 min ago" honest while someone is reading it.
@@ -428,7 +446,7 @@ BarWidget {
             id: refreshButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            enabled: root.serviceOn
+            enabled: root.canRefresh
             opacity: enabled ? 1 : 0.4
             iconText: "󰑐"
             text: strings.t("refresh")

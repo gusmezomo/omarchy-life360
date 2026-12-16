@@ -34,6 +34,7 @@ USER_AGENT = "com.life360.android.safetymapd/KOKO/23.50.0 android/13"
 REQUEST_TIMEOUT = 20
 
 MIN_INTERVAL = 30
+REFRESH_GAP = 30  # entre uma consulta e a próxima forçada por SIGUSR1
 RATE_LIMIT_PAUSE = 10 * 60
 RETRY_AFTER_MIN = 60
 RETRY_AFTER_MAX = 30 * 60
@@ -137,7 +138,7 @@ class Config:
             return max(minimum, value)
 
         self.token = clean_token(env.get("LIFE360_TOKEN")) or clean_token(data.get("token"))
-        self.interval = number("interval", 60, MIN_INTERVAL)
+        self.interval = number("interval", 120, MIN_INTERVAL)
         self.battery_factor = number("batteryFactor", 2, 1)
         self.structure_refresh = number("structureRefreshHours", 6, 0) * 3600
 
@@ -445,6 +446,7 @@ class Service:
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.paused_until = 0
+        self.last_poll_at = -math.inf
         self.state = load_state(self.state_path)
         self._resume()
 
@@ -481,6 +483,7 @@ class Service:
         if now < self.paused_until:
             log.warning("consulta ignorada: pausa por rate limit por mais %d s", self.paused_until - now)
             return False
+        self.last_poll_at = now
         state = self.state
         try:
             self._refresh_token()
@@ -650,9 +653,16 @@ class Service:
             # Em fatias: o relógio do Event para durante a suspensão do notebook.
             if self.wake.wait(min(remaining, 30)):
                 self.wake.clear()
-                if self.clock() >= self.paused_until:
+                if self.stop.is_set():
                     return
-                log.warning("SIGUSR1 ignorado: pausa por rate limit em andamento")
+                now = self.clock()
+                if now < self.paused_until:
+                    log.warning("SIGUSR1 ignorado: pausa por rate limit em andamento")
+                # O limite inferior evita travar se o relógio for atrasado.
+                elif 0 <= now - self.last_poll_at < REFRESH_GAP:
+                    log.info("SIGUSR1 ignorado: última consulta há menos de %d s", REFRESH_GAP)
+                else:
+                    return
 
     def run(self):
         self.save()

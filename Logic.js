@@ -13,7 +13,9 @@ var MAX_CIRCLES = 20
 var MAX_MEMBERS = 50
 var MAX_EVENTS = 50
 var MIN_INTERVAL = 30
-var DEFAULT_INTERVAL = 60
+var DEFAULT_INTERVAL = 120
+// life360d ignores a refresh this soon after its last poll.
+var REFRESH_GAP = 30
 // A phone lying still can go quiet for a while with nothing wrong.
 var SEEN_AFTER = 30 * 60
 var LOW_BATTERY = 15
@@ -126,6 +128,14 @@ function staleAt(state) {
 
 function isStale(state, now) {
   return now > staleAt(state)
+}
+
+// When a refresh will be accepted again: the daemon turns down one that comes
+// right after a poll or during a pause Life360 asked for.
+function refreshAt(state) {
+  if (!state) return 0
+  if (state.status === "rate_limited") return state.nextPollAt || 0
+  return state.updatedAt === null ? 0 : state.updatedAt + REFRESH_GAP
 }
 
 // --- Text --------------------------------------------------------------------

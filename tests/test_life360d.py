@@ -98,7 +98,7 @@ class Base(unittest.TestCase):
     def service(self, config=None, **kwargs):
         clock = lambda: self.now  # noqa: E731
         client = d.Client(TOKEN, self.api, clock)
-        return d.Service(d.Config(config or {}, {}), client, self.path, clock, lambda: self.battery, **kwargs)
+        return d.Service(d.Config({"interval": 60, **(config or {})}, {}), client, self.path, clock, lambda: self.battery, **kwargs)
 
     def poll(self, service, *members, after=60):
         self.api.set(members_path(), {"members": list(members)})
@@ -365,11 +365,26 @@ class ScheduleTest(Base):
         supply("ADP1", "Mains", "1")
         self.assertFalse(d.on_battery(root))
 
+    def test_repeated_wakes_are_ignored(self):
+        s = self.service()
+        s.cycle()
+        self.now += d.REFRESH_GAP - 1
+        s.wake.set()
+        waiting = threading.Thread(target=s.wait, daemon=True)
+        waiting.start()
+        waiting.join(0.2)
+        self.assertTrue(waiting.is_alive(), "cedo demais")
+        self.now += 1
+        s.wake.set()
+        waiting.join(5)
+        self.assertFalse(waiting.is_alive())
+
     def test_wake_forces_poll_except_during_pause(self):
         s = self.service()
         s.cycle()
+        self.now += d.REFRESH_GAP
         s.wake.set()
-        s.wait()  # voltaria só em 60 s
+        s.wait()  # voltaria só em 30 s
         self.assertFalse(s.wake.is_set())
         s.paused_until = self.now + 600
         s.wake.set()
@@ -428,7 +443,7 @@ class ConfigTest(Base):
 
     def test_numbers(self):
         c = d.Config({}, {})
-        self.assertEqual((c.interval, c.battery_factor, c.structure_refresh), (60, 2, 21600))
+        self.assertEqual((c.interval, c.battery_factor, c.structure_refresh), (120, 2, 21600))
         self.assertEqual(d.Config({"interval": 5}, {}).interval, 30)
         for bad in ("x", None, True, 0, float("nan")):
             with self.assertRaises(d.ConfigError):
@@ -441,21 +456,23 @@ class ProcessTest(Base):
         env = {k: v for k, v in os.environ.items() if k != "LIFE360_TOKEN"} | {"HOME": str(self.tmp)}
         state = self.tmp / ".local/state/life360/state.json"
 
-        def wait_for_new(previous):
+        def wait_for_first_poll():
             deadline = time.time() + 10
             while time.time() < deadline:
-                if state.exists():
-                    data = json.loads(state.read_text())
-                    if data["status"] == "auth_error" and state.stat().st_ino != previous:
-                        return state.stat().st_ino
+                if state.exists() and json.loads(state.read_text())["status"] == "auth_error":
+                    return
                 time.sleep(0.02)
             self.fail("o estado não foi atualizado")
 
         with subprocess.Popen([sys.executable, "-B", str(DAEMON)], env=env, stderr=subprocess.PIPE) as p:
             try:
-                first = wait_for_new(None)
-                p.send_signal(signal.SIGUSR1)
-                wait_for_new(first)
+                wait_for_first_poll()
+                p.send_signal(signal.SIGUSR1)  # logo após a consulta: ignorado, mas não mata o processo
+                for line in p.stderr:
+                    if b"SIGUSR1 ignorado" in line:
+                        break
+                else:
+                    self.fail("o SIGUSR1 não chegou ao loop")
                 p.send_signal(signal.SIGTERM)
                 self.assertEqual(p.wait(10), 0)
             finally:

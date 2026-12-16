@@ -20,7 +20,7 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
 - **Notifications** when someone arrives, leaves, or drops to 15% battery. Each can be turned off.
 - **Recent activity:** the last five arrivals and departures.
 - **A switch to stop everything.** "Automatic updates" in the popup turns the background service off and on, and the choice survives a reboot.
-- **Gentle on the API.** It polls once a minute, less often on battery, and backs off when Life360 asks it to.
+- **Gentle on the API.** It polls every two minutes, less often on battery, and backs off when Life360 asks it to.
 - **Follows Omarchy:** theme colors, fonts and language (English and Brazilian Portuguese).
 
 ## How it works
@@ -65,7 +65,7 @@ install -d -m 700 ~/.config/life360
 read -rsp "Token: " T && echo
 (umask 077; T="$T" python3 -c '
 import json, os
-print(json.dumps({"token": os.environ["T"], "interval": 60}, indent=2))' \
+print(json.dumps({"token": os.environ["T"]}, indent=2))' \
   > ~/.config/life360/config.json); unset T
 ```
 
@@ -84,6 +84,8 @@ daemon/install.sh
 | Open or close the list | left-click the icon |
 | Update now | middle-click the icon, or **Refresh** in the popup |
 | Stop or resume updates | the **Automatic updates** switch in the popup |
+
+A refresh is accepted 30 seconds after the last update. Until then the button is dimmed, so repeated clicks don't get you blocked.
 
 The icon turns red when the token has expired or there is no data, and fades when the data is old, Life360 asked for a pause, or updates are off.
 
@@ -116,7 +118,7 @@ These go in `~/.config/life360/config.json`. Apply changes with `systemctl --use
 | Key | Default | Meaning |
 |---|---|---|
 | `token` | | Your Life360 token. The `LIFE360_TOKEN` environment variable takes priority. |
-| `interval` | `60` | Seconds between updates, at least 30 |
+| `interval` | `120` | Seconds between updates, at least 30 |
 | `batteryFactor` | `2` | Multiplies the interval while the laptop is on battery |
 | `structureRefreshHours` | `6` | How often to refresh the list of circles and places |
 | `circles` | all | Circles to show, by name or id, such as `["Family"]` |
