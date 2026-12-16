@@ -28,6 +28,7 @@
   "status.starting": "Aguardando a primeira atualização",
   "status.stale": "Dados desatualizados: veja se o serviço life360d está rodando",
   "status.rateLimited": "Life360 pediu uma pausa, próxima consulta às %1",
+  "status.slow": "Life360 limitou as consultas, atualizando mais devagar até %1",
   "status.authError": "Token expirou: atualize ~/.config/life360/config.json e rode systemctl --user restart life360d",
   "status.error": "A última consulta falhou: %1",
   "status.missing": "Serviço life360d não está rodando"

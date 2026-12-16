@@ -309,10 +309,11 @@ class ScheduleTest(Base):
         # Depois da pausa: intervalo x4 por 1 h.
         self.assertTrue(self.poll(s, member(), after=580))
         self.assertEqual((s.state["status"], self.delay(s)), ("ok", 240))
+        self.assertEqual(s.state["slowUntil"], self.now + 3600)
         self.poll(s, member(), after=3599)
         self.assertEqual(self.delay(s), 240)
         self.poll(s, member(), after=1)
-        self.assertEqual(self.delay(s), 60)
+        self.assertEqual((self.delay(s), s.state["slowUntil"]), (60, None))
 
     def test_circles_limited_uses_cache(self):
         s = self.service()
@@ -321,6 +322,7 @@ class ScheduleTest(Base):
         self.assertTrue(self.poll(s, member("Casa"), after=6 * 3600))
         self.assertEqual(self.api.calls, [CIRCLES, members_path()])
         self.assertEqual((s.state["status"], self.delay(s)), ("ok", 240))
+        self.assertEqual(s.state["slowUntil"], self.now + 3600)
         self.assertEqual(s.state["circles"][0]["members"][0]["place"], "Casa")
         self.assertEqual(len(s.state["circles"][0]["places"]), 2)
         self.poll(s, member(), after=240)
@@ -427,7 +429,7 @@ class StateTest(Base):
 
     def test_public_state_hides_private_fields(self):
         self.assertEqual(set(d.public_state(d.new_state())), {
-            "version", "status", "message", "updatedAt", "lastSuccessAt", "nextPollAt",
+            "version", "status", "message", "updatedAt", "lastSuccessAt", "nextPollAt", "slowUntil",
             "circles", "events", "seq"})
 
 

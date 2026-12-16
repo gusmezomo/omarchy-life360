@@ -122,6 +122,8 @@ test("statusText", () => {
   const status = extra => L.statusText(state(extra), true, NOW, t)
   eq(status(), "")
   eq(status({ status: "rate_limited", nextPollAt: at(15, 10) }), "Life360 pediu uma pausa, próxima consulta às 15:10")
+  eq(status({ slowUntil: at(15, 40) }), "Life360 limitou as consultas, atualizando mais devagar até 15:40")
+  eq(status({ slowUntil: NOW - 1 }), "")
   eq(status({ status: "auth_error" }), pt["status.authError"])
   eq(status({ status: "error", message: "HTTP 500" }), "A última consulta falhou: HTTP 500")
   eq(status({ lastSuccessAt: NOW - 900 }), pt["status.stale"])

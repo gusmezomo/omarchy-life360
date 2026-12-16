@@ -105,6 +105,7 @@ function parseState(json) {
     updatedAt: number(raw.updatedAt),
     lastSuccessAt: number(raw.lastSuccessAt),
     nextPollAt: number(raw.nextPollAt),
+    slowUntil: number(raw.slowUntil),
     circles: readList(raw.circles, MAX_CIRCLES, readCircle),
     // The daemon appends, so the newest are at the end.
     events: readList(raw.events.slice(-MAX_EVENTS), MAX_EVENTS, readEvent)
@@ -234,7 +235,8 @@ function statusText(state, serviceOn, now, t) {
     return fill(t("status.rateLimited"), [clock(state.nextPollAt)])
   if (state.status === "error") return fill(t("status.error"), [state.message])
   if (state.status === "starting") return t("status.starting")
-  return isStale(state, now) ? t("status.stale") : ""
+  if (isStale(state, now)) return t("status.stale")
+  return state.slowUntil !== null && state.slowUntil > now ? fill(t("status.slow"), [clock(state.slowUntil)]) : ""
 }
 
 function initials(name) {

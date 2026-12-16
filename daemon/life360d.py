@@ -370,6 +370,7 @@ def new_state():
         "updatedAt": None,
         "lastSuccessAt": None,
         "nextPollAt": None,
+        "slowUntil": None,  # fim do intervalo reduzido após um rate limit
         "circles": [],
         "events": [],
         "seq": 0,
@@ -506,6 +507,8 @@ class Service:
             log.error("erro interno %s\n%s", type(e).__name__, "".join(traceback.format_tb(e.__traceback__)))
             delay = self._interval(now)
             state.update(status="error", message=f"erro interno ({type(e).__name__})")
+        cooldown = state["internal"]["cooldownUntil"]
+        state["slowUntil"] = int(cooldown) if cooldown > now else None
         state["updatedAt"] = int(now)
         state["nextPollAt"] = int(self.clock() + delay)
         saved = self.save()
