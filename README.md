@@ -27,8 +27,8 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
 
 There are two parts:
 
-- **`life360d`**, a small Python service that polls Life360 and writes `~/.local/state/life360/state.json`. It also keeps a copy of each profile picture there, for the notifications, unless you [turn that off](#service). It runs as a systemd user service.
-- **The bar widget**, which only reads that file. The one thing it downloads is the profile pictures, while the popup is open.
+- **`life360d`**, a small Python service that polls Life360 and writes `~/.local/state/life360/state.json`. It also keeps a copy of each profile picture there, for the list and the notifications, unless you [turn that off](#service). It runs as a systemd user service.
+- **The bar widget**, which only reads those files. It downloads a profile picture itself only when there is no saved copy, while the popup is open.
 
 ## Requirements
 
@@ -122,7 +122,7 @@ These go in `~/.config/life360/config.json`. Apply changes with `systemctl --use
 | `batteryFactor` | `2` | Multiplies the interval while the laptop is on battery |
 | `structureRefreshHours` | `6` | How often to refresh the list of circles and places |
 | `circles` | all | Circles to show, by name or id, such as `["Family"]` |
-| `notificationPhotos` | `true` | Show the person's photo in notifications. With `false`, the service downloads no pictures and deletes the ones it had. |
+| `notificationPhotos` | `true` | Save the profile pictures, to show them in notifications and open the list faster. With `false`, the service deletes the saved ones, notifications have no photo, and the list downloads the pictures each time it needs them. |
 
 For example, to get notifications without photos:
 

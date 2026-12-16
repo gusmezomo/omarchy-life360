@@ -9,8 +9,9 @@ import qs.Ui
 import "Logic.js" as Logic
 
 // Where the Life360 circle is. life360d polls the service and writes
-// state.json; this widget only reads that file. The one thing it fetches is
-// the profile pictures, and only while the popup is open.
+// state.json; this widget only reads that file and the profile pictures saved
+// beside it. It fetches a picture itself only when there is no saved copy, and
+// only while the popup is open.
 BarWidget {
   id: root
   moduleName: "gusmezomo.life360"
@@ -226,13 +227,15 @@ BarWidget {
         font.bold: true
       }
 
+      // A saved picture is loaded ahead, so it is there when the popup opens.
       // The popup exists on every monitor from startup, so wait for it to be
       // shown before fetching anything.
       SizedImage {
         id: photo
         anchors.fill: parent
         crop: true
-        url: popup.visible ? row.modelData.avatar : ""
+        url: row.modelData.photo ? Util.fileUrl(row.modelData.photo)
+          : popup.visible ? row.modelData.avatar : ""
       }
     }
 
