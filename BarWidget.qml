@@ -241,7 +241,9 @@ BarWidget {
       Label {
         width: parent.width
         visible: text !== ""
-        text: Logic.seenText(row.modelData, root.now, strings.t)
+        text: Logic.noteText(row.modelData, root.now, strings.t)
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
         color: Commons.Color.warning
         font.pixelSize: Style.font.caption
       }

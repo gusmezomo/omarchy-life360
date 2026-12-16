@@ -218,13 +218,22 @@ test("batteryNotification", () => {
 
 test("seenText only when the phone has been quiet", () => {
   const seen = s => L.seenText(member({ updatedAt: NOW - s }), NOW, t)
-  eq([seen(0), seen(899), seen(900), seen(7200)], ["", "", "visto há 15 min", "visto há 2 h"])
+  eq([seen(0), seen(1799), seen(1800), seen(7200)], ["", "", "visto há 30 min", "visto há 2 h"])
   eq(L.seenText(member({ updatedAt: null }), NOW, t), "")
 })
 
 test("isServiceOn", () => {
   eq(["active\n", "activating\n", "reloading\n"].map(L.isServiceOn), [true, true, true])
   eq(["inactive\n", "failed\n", "deactivating\n", "unknown\n", "", undefined].map(L.isServiceOn), [false, false, false, false, false, false])
+})
+
+test("noteText gives the phone's problem and the age", () => {
+  const note = extra => L.noteText(member(extra), NOW, t)
+  eq(note(), "")
+  eq(note({ issue: "ls", issueTitle: "Location Services Off" }), "localização desligada no celular")
+  eq(note({ issue: "ls", updatedAt: NOW - 3600 }), "localização desligada no celular · visto há 1 h")
+  eq(note({ issue: "new", issueTitle: "Something Off" }), "Something Off")
+  eq(note({ updatedAt: NOW - 3600 }), "visto há 1 h")
 })
 
 test("initials", () => {

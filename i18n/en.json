@@ -16,6 +16,8 @@
   "member.disconnected": "no connection",
   "member.unknown": "unknown location",
   "member.seen": "last seen %1",
+  "issue.location": "location is off on the phone",
+  "issue.motion": "motion & fitness is off on the phone",
   "event.arrive": "%1 arrived at %2",
   "event.leave": "%1 left %2",
   "event.lowBattery": "%1's battery is at %2%",

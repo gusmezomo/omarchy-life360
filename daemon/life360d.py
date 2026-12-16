@@ -330,6 +330,7 @@ def build_member(raw, places):
     issues = raw.get("issues") if isinstance(raw.get("issues"), dict) else {}
     lat, lng = to_float(loc.get("latitude")), to_float(loc.get("longitude"))
     first, last = to_text(raw.get("firstName")), to_text(raw.get("lastName"))
+    battery = to_int(loc.get("battery"))
     address = ", ".join(filter(None, (to_text(loc.get("address1")), to_text(loc.get("address2")))))
     return {
         "id": str(raw["id"]),
@@ -343,13 +344,17 @@ def build_member(raw, places):
         "address": address or to_text(loc.get("shortAddress")),
         "since": to_int(loc.get("since")),
         "updatedAt": to_int(loc.get("timestamp")),
-        "battery": to_int(loc.get("battery")),
+        # A API usa -1 para "desconhecida".
+        "battery": battery if battery is not None and battery >= 0 else None,
         "charging": to_bool(loc.get("charge")),
         "driving": to_bool(loc.get("isDriving")),
         "inTransit": to_bool(loc.get("inTransit")),
         # A API usa m/s, com -1 para "desconhecida".
         "speedKmh": round(max(0, to_float(loc.get("speed")) or 0) * 3.6, 1),
         "disconnected": to_bool(issues.get("disconnected")),
+        # Problema no celular da pessoa: código ("ls", "ap_i"...) e título em inglês.
+        "issue": to_text(issues.get("type")),
+        "issueTitle": to_text(issues.get("title")),
     }
 
 

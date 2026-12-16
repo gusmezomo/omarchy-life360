@@ -16,6 +16,8 @@
   "member.disconnected": "sem conexão",
   "member.unknown": "localização desconhecida",
   "member.seen": "visto %1",
+  "issue.location": "localização desligada no celular",
+  "issue.motion": "movimento e atividade física desligados no celular",
   "event.arrive": "%1 chegou em %2",
   "event.leave": "%1 saiu de %2",
   "event.lowBattery": "%1 está com %2% de bateria",

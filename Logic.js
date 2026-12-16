@@ -14,8 +14,8 @@ var MAX_MEMBERS = 50
 var MAX_EVENTS = 50
 var MIN_INTERVAL = 30
 var DEFAULT_INTERVAL = 60
-// A phone that is online reports every few minutes.
-var SEEN_AFTER = 15 * 60
+// A phone lying still can go quiet for a while with nothing wrong.
+var SEEN_AFTER = 30 * 60
 var LOW_BATTERY = 15
 // Back above this, a low battery can be notified again, so a level hovering
 // around the limit doesn't repeat itself.
@@ -71,7 +71,9 @@ function readMember(raw) {
     charging: raw.charging === true,
     driving: raw.driving === true,
     speedKmh: inRange(raw.speedKmh, 0, 2000) || 0,
-    disconnected: raw.disconnected === true
+    disconnected: raw.disconnected === true,
+    issue: text(raw.issue),
+    issueTitle: text(raw.issueTitle)
   }
 }
 
@@ -179,6 +181,21 @@ function memberStatus(member, now, t) {
 function seenText(member, now, t) {
   if (member.updatedAt === null || now - member.updatedAt < SEEN_AFTER) return ""
   return fill(t("member.seen"), [relativeTime(member.updatedAt, now, t)])
+}
+
+// What is wrong on the person's phone, or "". Codes without a translation
+// show Life360's own title, which is in English.
+function issueText(member, t) {
+  if (member.issue === "ls") return t("issue.location")
+  if (member.issue === "ap_i") return t("issue.motion")
+  return member.issueTitle
+}
+
+// The line under the status: why the data may be incomplete, and how old it is.
+function noteText(member, now, t) {
+  var issue = issueText(member, t)
+  var seen = seenText(member, now, t)
+  return issue && seen ? fill(t("member.pair"), [issue, seen]) : issue || seen
 }
 
 function isLowBattery(member) {

@@ -177,6 +177,13 @@ class PlaceTest(Base):
         self.assertEqual((m["speedKmh"], m["battery"], m["name"], m["address"], m["avatar"]),
                          (36.0, 87, "Ana Silva", "Rua A, 1", ""))
         self.assertEqual(d.build_member(member(speed=-1), [])["speedKmh"], 0)
+        self.assertEqual((m["issue"], m["issueTitle"]), ("", ""))
+
+    def test_phone_issue_and_unknown_battery(self):
+        raw = member(battery="-1")
+        raw["issues"] = {"disconnected": "0", "type": "ls", "title": "Location Services Off"}
+        m = d.build_member(raw, [])
+        self.assertEqual((m["battery"], m["issue"], m["issueTitle"]), (None, "ls", "Location Services Off"))
 
 
 class TwoCirclesTest(Base):
