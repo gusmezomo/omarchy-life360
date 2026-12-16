@@ -1,0 +1,21 @@
+[Unit]
+Description=Life360 snapshot for the Omarchy bar
+
+[Service]
+Type=simple
+ExecStart="@DAEMON@"
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=on-failure
+RestartSec=30
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/life360
+PrivateTmp=yes
+MemoryMax=64M
+Nice=10
+
+[Install]
+WantedBy=default.target

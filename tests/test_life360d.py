@@ -427,46 +427,6 @@ class ConfigTest(Base):
             with self.assertRaises(d.ConfigError):
                 d.Config({"interval": bad}, {})
 
-    def test_serve(self):
-        token = "x" * 16
-        self.assertIsNone(d.Config({"serve": ""}, {}).serve)
-        self.assertEqual(d.Config({"serve": "[::1]:80", "serveToken": token}, {}).serve, ("::1", 80))
-        for bad in ({"serve": "127.0.0.1:80", "serveToken": "x" * 15}, {"serve": "127.0.0.1:80"},
-                    {"serve": "8080", "serveToken": token}, {"serve": "h:99999", "serveToken": token}):
-            with self.assertRaises(d.ConfigError):
-                d.Config(bad, {})
-
-
-class ServerTest(Base):
-    def test_state_requires_token(self):
-        s = self.service()
-        s.cycle()
-        token = "token-do-servidor"
-        server = d.make_server(("127.0.0.1", 0), token, lambda: s.public_json)  # só loopback
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-        def get(path, auth=None):
-            request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}")
-            if auth:
-                request.add_header("Authorization", auth)
-            try:
-                with opener.open(request, timeout=5) as r:
-                    return r.status, json.loads(r.read())
-            except urllib.error.HTTPError as e:
-                with e:
-                    return e.code, None
-
-        for auth in (None, "Bearer errado", token, f"Basic {token}", "Bearer \xe9"):
-            self.assertEqual(get("/state", auth)[0], 401, auth)
-        self.assertEqual(get("/outro", f"Bearer {token}")[0], 404)
-        status, body = get("/state", f"Bearer {token}")
-        self.assertEqual((status, body["status"]), (200, "ok"))
-        self.assertNotIn("known", body)
-        self.assertNotIn("internal", body)
-
 
 class ProcessTest(Base):
     def test_signals(self):

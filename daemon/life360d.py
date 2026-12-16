@@ -7,7 +7,6 @@ Todos os horários do snapshot são epoch em segundos.
 """
 
 import argparse
-import hmac
 import http.client
 import json
 import logging
@@ -15,7 +14,6 @@ import math
 import os
 import re
 import signal
-import socket
 import sys
 import tempfile
 import threading
@@ -25,7 +23,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from email.utils import parsedate_to_datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 CONFIG_PATH = Path.home() / ".config/life360/config.json"
@@ -45,9 +42,8 @@ COOLDOWN_FACTOR = 4
 AUTH_RETRY = 30 * 60
 STRUCTURE_ERROR_RETRY = 10 * 60
 MAX_EVENTS = 50
-MIN_SERVE_TOKEN = 16
 
-# Campos de uso interno, que ficam no arquivo mas não em --once nem em /state.
+# Campos de uso interno, que ficam no arquivo mas não na saída de --once.
 PRIVATE_FIELDS = ("known", "internal")
 
 log = logging.getLogger("life360d")
@@ -125,17 +121,6 @@ def clean_token(raw):
     return token
 
 
-def parse_serve(value):
-    """"host:porta" -> (host, porta); vazio -> None."""
-    if not value:
-        return None
-    host, sep, port = value.rpartition(":") if isinstance(value, str) else ("", "", "")
-    host = host.strip().removeprefix("[").removesuffix("]")
-    if not sep or not host or not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) < 65536:
-        raise ConfigError('serve deve ter o formato "host:porta"')
-    return host, int(port)
-
-
 class Config:
     def __init__(self, data=None, env=None):
         data = {} if data is None else data
@@ -162,11 +147,6 @@ class Config:
         if not isinstance(circles, list) or not all(isinstance(c, str) for c in circles):
             raise ConfigError("circles deve ser uma lista de nomes ou ids")
         self.circles = sorted({c.strip().casefold() for c in circles if c.strip()})
-
-        self.serve = parse_serve(data.get("serve"))
-        self.serve_token = to_text(data.get("serveToken"))
-        if self.serve and len(self.serve_token) < MIN_SERVE_TOKEN:
-            raise ConfigError(f"serve exige um serveToken com pelo menos {MIN_SERVE_TOKEN} caracteres")
 
     @classmethod
     def load(cls, path=None, env=None):
@@ -462,7 +442,6 @@ class Service:
         self.paused_until = 0
         self.state = load_state(self.state_path)
         self._resume()
-        self._publish()
 
     def _resume(self):
         """Ajusta o estado carregado ao relógio e à configuração atuais."""
@@ -481,12 +460,7 @@ class Service:
         else:
             state.update(status="starting", message="", nextPollAt=int(now))
 
-    def _publish(self):
-        # Bytes prontos e trocados de uma vez: as threads HTTP nunca veem um estado parcial.
-        self.public_json = json.dumps(public_state(self.state), ensure_ascii=False).encode()
-
     def save(self):
-        self._publish()
         try:
             save_state(self.state_path, self.state)
         except OSError as e:
@@ -688,52 +662,6 @@ class Service:
         self.wake.set()
 
 
-# --- Servidor HTTP ---------------------------------------------------------
-
-
-def make_server(address, token, get_body):
-    """Servidor com GET /state protegido por Bearer. get_body devolve bytes JSON."""
-    expected = token.encode()
-
-    class Handler(BaseHTTPRequestHandler):
-        server_version = "life360d"
-        sys_version = ""
-        timeout = 10
-
-        def do_GET(self):
-            scheme, _, given = self.headers.get("Authorization", "").partition(" ")
-            # http.server decodifica os headers como latin-1.
-            given = given.strip().encode("latin-1", "replace")
-            if not hmac.compare_digest(given, expected) or scheme.lower() != "bearer":
-                self.reply(401, b'{"error":"unauthorized"}')
-            elif self.path.partition("?")[0] != "/state":
-                self.reply(404, b'{"error":"not found"}')
-            else:
-                self.reply(200, get_body())
-
-        def reply(self, status, body):
-            self.send_response(status)
-            if status == 401:
-                self.send_header("WWW-Authenticate", "Bearer")
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args):
-            pass
-
-    class Server(ThreadingHTTPServer):
-        daemon_threads = True
-        address_family = socket.AF_INET6 if ":" in address[0] else socket.AF_INET
-
-        def handle_error(self, request, client_address):
-            log.debug("conexão HTTP interrompida")
-
-    return Server(address, Handler)
-
-
 # --- CLI -------------------------------------------------------------------
 
 
@@ -749,20 +677,11 @@ def check(client):
     return 0
 
 
-def run_daemon(service, config):
+def run_daemon(service):
     # Os sinais vão para uma thread com sigwait: um handler comum roda na thread
     # principal e travaria ao chamar Event.set() no meio de um Event.wait().
     signals = {signal.SIGUSR1, signal.SIGTERM, signal.SIGINT}
     signal.pthread_sigmask(signal.SIG_BLOCK, signals)
-
-    server = None
-    if config.serve:
-        try:
-            server = make_server(config.serve, config.serve_token, lambda: service.public_json)
-        except OSError as e:
-            raise ConfigError(f"não foi possível abrir serve: {e.strerror}") from None
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        log.info("servindo /state em %s porta %d", *config.serve)
 
     def watch_signals():
         while signal.sigwait(signals) == signal.SIGUSR1:
@@ -770,12 +689,7 @@ def run_daemon(service, config):
         service.request_stop()
 
     threading.Thread(target=watch_signals, daemon=True).start()
-    try:
-        service.run()
-    finally:
-        if server:
-            server.shutdown()
-            server.server_close()
+    service.run()
     log.info("encerrado")
     return 0
 
@@ -798,7 +712,7 @@ def main(argv=None):
             ok = service.cycle()
             print(json.dumps(public_state(service.state), ensure_ascii=False, indent=2))
             return 0 if ok else 1
-        return run_daemon(service, config)
+        return run_daemon(service)
     except ConfigError as e:
         print(f"FALHA: {e}", file=sys.stdout if args.check else sys.stderr)
         return 2
