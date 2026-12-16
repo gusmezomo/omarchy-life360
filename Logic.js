@@ -1,0 +1,292 @@
+.pragma library
+
+// Pure helpers for the Life360 widget. No QML dependencies, so this file can
+// be tested with plain node (see tests/logic.test.js).
+//
+// Every time is epoch seconds, as life360d writes them. `t` is the catalog
+// lookup: a function from key to string.
+
+var STATUSES = ["starting", "ok", "rate_limited", "auth_error", "error"]
+var MAX_TEXT = 200
+var MAX_URL = 2048
+var MAX_CIRCLES = 20
+var MAX_MEMBERS = 50
+var MAX_EVENTS = 50
+var MIN_INTERVAL = 30
+var DEFAULT_INTERVAL = 60
+// A phone that is online reports every few minutes.
+var SEEN_AFTER = 15 * 60
+var LOW_BATTERY = 15
+// Back above this, a low battery can be notified again, so a level hovering
+// around the limit doesn't repeat itself.
+var BATTERY_RECOVERED = 20
+
+// Newest event already handled, and the update it came from. A .pragma library
+// is shared by every instance of the widget, and there is one per monitor, so
+// each event is notified once however many monitors there are.
+var lastEventId = null
+var lastEventStamp = 0
+
+// Same idea for low batteries: ids of the members already handled.
+var lowBatteryIds = null
+var lowBatteryStamp = 0
+
+// --- Parsing -----------------------------------------------------------------
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v)
+}
+
+function text(v) {
+  return typeof v === "string" ? v.trim().slice(0, MAX_TEXT) : ""
+}
+
+function number(v) {
+  return typeof v === "number" && isFinite(v) ? v : null
+}
+
+function inRange(v, min, max) {
+  var n = number(v)
+  return n !== null && n >= min && n <= max ? n : null
+}
+
+// Objects of a list, capped, each passed through `read`; unusable ones drop.
+function readList(list, max, read) {
+  return list.slice(0, max).filter(isPlainObject).map(read).filter(function(v) { return v !== null })
+}
+
+function readMember(raw) {
+  if (!text(raw.id)) return null
+  var avatar = typeof raw.avatar === "string" ? raw.avatar : ""
+  return {
+    id: text(raw.id),
+    name: text(raw.name) || text(raw.firstName),
+    firstName: text(raw.firstName) || text(raw.name),
+    avatar: avatar.length <= MAX_URL && /^https:\/\/\S+$/i.test(avatar) ? avatar : "",
+    place: text(raw.place),
+    address: text(raw.address),
+    since: number(raw.since),
+    updatedAt: number(raw.updatedAt),
+    battery: inRange(raw.battery, 0, 100),
+    charging: raw.charging === true,
+    driving: raw.driving === true,
+    speedKmh: inRange(raw.speedKmh, 0, 2000) || 0,
+    disconnected: raw.disconnected === true
+  }
+}
+
+function readCircle(raw) {
+  if (!text(raw.id) || !Array.isArray(raw.members)) return null
+  return { id: text(raw.id), name: text(raw.name), members: readList(raw.members, MAX_MEMBERS, readMember) }
+}
+
+function readEvent(raw) {
+  var id = number(raw.id)
+  if (id === null || (raw.kind !== "arrive" && raw.kind !== "leave")) return null
+  return {
+    id: id, ts: number(raw.ts) || 0, kind: raw.kind,
+    circle: text(raw.circle), member: text(raw.member), place: text(raw.place)
+  }
+}
+
+// Validated copy of the daemon's state.json, or null when it is unusable.
+function parseState(json) {
+  var raw
+  try { raw = JSON.parse(json) } catch (e) { return null }
+  if (!isPlainObject(raw) || raw.version !== 1 || STATUSES.indexOf(raw.status) === -1
+      || !Array.isArray(raw.circles) || !Array.isArray(raw.events)) return null
+  return {
+    status: raw.status,
+    message: text(raw.message),
+    updatedAt: number(raw.updatedAt),
+    lastSuccessAt: number(raw.lastSuccessAt),
+    nextPollAt: number(raw.nextPollAt),
+    circles: readList(raw.circles, MAX_CIRCLES, readCircle),
+    // The daemon appends, so the newest are at the end.
+    events: readList(raw.events.slice(-MAX_EVENTS), MAX_EVENTS, readEvent)
+      .sort(function(a, b) { return a.id - b.id })
+  }
+}
+
+// --- Freshness ---------------------------------------------------------------
+
+// When the data becomes stale: three expected intervals after the last
+// success. The interval is the gap the daemon left between its last poll and
+// the next, which already counts battery and cool-down.
+function staleAt(state) {
+  if (!state || state.lastSuccessAt === null) return 0
+  var interval = DEFAULT_INTERVAL
+  // While starting, updatedAt is still from the previous run.
+  if (state.status !== "starting" && state.nextPollAt !== null && state.updatedAt !== null)
+    interval = Math.max(MIN_INTERVAL, state.nextPollAt - state.updatedAt)
+  return state.lastSuccessAt + 3 * interval
+}
+
+function isStale(state, now) {
+  return now > staleAt(state)
+}
+
+// --- Text --------------------------------------------------------------------
+
+// Fills %1, %2... in one pass, so a value holding "%2" stays as it is.
+function fill(template, values) {
+  return String(template).replace(/%(\d)/g, function(whole, n) {
+    var value = values[Number(n) - 1]
+    return value === undefined ? whole : String(value)
+  })
+}
+
+function clock(ts) {
+  var d = new Date(ts * 1000)
+  return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2)
+}
+
+function sameDay(a, b) {
+  return new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString()
+}
+
+function relativeTime(ts, now, t) {
+  var minutes = Math.floor(Math.max(0, now - ts) / 60)
+  if (minutes < 1) return t("time.now")
+  if (minutes < 60) return fill(t("time.minutes"), [minutes])
+  if (minutes < 1440) return fill(t("time.hours"), [Math.floor(minutes / 60)])
+  return fill(t("time.days"), [Math.floor(minutes / 1440)])
+}
+
+function updatedText(state, now, t) {
+  if (!state || state.lastSuccessAt === null) return t("neverUpdated")
+  return fill(t("updated"), [relativeTime(state.lastSuccessAt, now, t)])
+}
+
+function memberStatus(member, now, t) {
+  var where = member.place || member.address
+  function withWhere(status) { return where ? fill(t("member.pair"), [status, where]) : status }
+
+  if (member.disconnected) return withWhere(t("member.disconnected"))
+  if (member.driving) {
+    var speed = Math.round(member.speedKmh)
+    return withWhere(speed > 0 ? fill(t("member.drivingSpeed"), [speed]) : t("member.driving"))
+  }
+  if (!where) return t("member.unknown")
+  if (!member.since) return where
+  // A bare hour would mislead once it is from another day.
+  return sameDay(member.since, now)
+    ? fill(t("member.since"), [where, clock(member.since)])
+    : fill(t("member.pair"), [where, relativeTime(member.since, now, t)])
+}
+
+// "seen 20 min ago" once the phone has been quiet for a while, else "".
+function seenText(member, now, t) {
+  if (member.updatedAt === null || now - member.updatedAt < SEEN_AFTER) return ""
+  return fill(t("member.seen"), [relativeTime(member.updatedAt, now, t)])
+}
+
+function isLowBattery(member) {
+  return member.battery !== null && member.battery <= LOW_BATTERY && !member.charging
+}
+
+function eventText(event, t) {
+  return fill(t(event.kind === "arrive" ? "event.arrive" : "event.leave"), [event.member, event.place])
+}
+
+// Whether `systemctl is-active` output means the service is on. It reads
+// "activating" between automatic restarts and "reloading" during a refresh.
+function isServiceOn(output) {
+  return ["active", "activating", "reloading"].indexOf(String(output || "").trim()) !== -1
+}
+
+// What needs saying about the state, or "" when all is well.
+function statusText(state, serviceOn, now, t) {
+  if (!serviceOn) return t("status.off")
+  if (!state) return t("status.missing")
+  if (state.status === "auth_error") return t("status.authError")
+  if (state.status === "rate_limited" && state.nextPollAt !== null)
+    return fill(t("status.rateLimited"), [clock(state.nextPollAt)])
+  if (state.status === "error") return fill(t("status.error"), [state.message])
+  if (state.status === "starting") return t("status.starting")
+  return isStale(state, now) ? t("status.stale") : ""
+}
+
+function initials(name) {
+  var words = String(name || "").split(/\s+/).filter(Boolean)
+  if (!words.length) return "?"
+  var last = words.length > 1 ? Array.from(words[words.length - 1])[0] : ""
+  return (Array.from(words[0])[0] + last).toUpperCase()
+}
+
+// Nerd Font md-battery glyphs, in tenths; "" when the level is unknown.
+function batteryGlyph(percent, charging) {
+  if (typeof percent !== "number" || !isFinite(percent)) return ""
+  if (charging) return String.fromCodePoint(0xF0084)
+  var tenths = Math.round(Math.max(0, Math.min(100, percent)) / 10)
+  if (tenths === 0) return String.fromCodePoint(0xF008E)
+  if (tenths === 10) return String.fromCodePoint(0xF0079)
+  return String.fromCodePoint(0xF0079 + tenths)
+}
+
+// --- Events ------------------------------------------------------------------
+
+function recentEvents(state, count) {
+  return state ? state.events.slice(-count).reverse() : []
+}
+
+// Events newer than the last one handled, filtered by the notifyArrive and
+// notifyLeave settings. The first call only takes note of where things stand,
+// so restarting the shell doesn't replay old events.
+function eventsToNotify(state, settings) {
+  if (!state) return []
+  var stamp = state.updatedAt || 0
+  // Another monitor's widget has already read something newer.
+  if (lastEventId !== null && stamp < lastEventStamp) return []
+  var newest = state.events.length ? state.events[state.events.length - 1].id : 0
+  var previous = lastEventId
+  lastEventId = newest
+  lastEventStamp = stamp
+  // A lower id means the daemon's state was reset and its count restarted.
+  if (previous === null || newest <= previous) return []
+  var wanted = settings || {}
+  return state.events.filter(function(e) {
+    return e.id > previous && (e.kind === "arrive" ? wanted.notifyArrive : wanted.notifyLeave) !== false
+  })
+}
+
+// Members whose battery has just become low, as { member, battery, circle }.
+// Each is returned once, until the phone charges again. Like events, the first
+// read only takes note.
+function lowBatteriesToNotify(state, enabled) {
+  if (!state) return []
+  var stamp = state.updatedAt || 0
+  if (lowBatteryIds !== null && stamp < lowBatteryStamp) return []
+  var first = lowBatteryIds === null
+  if (first) lowBatteryIds = {}
+  lowBatteryStamp = stamp
+  var out = []
+  state.circles.forEach(function(circle) {
+    circle.members.forEach(function(m) {
+      if (isLowBattery(m)) {
+        if (!first && !lowBatteryIds[m.id] && enabled !== false)
+          out.push({ member: m.firstName, battery: m.battery, circle: circle.name })
+        lowBatteryIds[m.id] = true
+      } else if (m.charging || m.battery > BATTERY_RECOVERED) {
+        delete lowBatteryIds[m.id]
+      }
+    })
+  })
+  return out
+}
+
+// Arguments for omarchy-notification-send. It reads options before the
+// headline and after it, so text from Life360 must not begin with a dash.
+function notificationCommand(glyph, headline, circle) {
+  function plain(s) { return s.replace(/^[\s-]+/, "") }
+  return ["omarchy-notification-send", "-g", glyph, "-u", "normal", plain(headline) || "Life360", plain(circle)]
+}
+
+function eventNotification(event, t) {
+  return notificationCommand(String.fromCodePoint(0xF034E), eventText(event, t), event.circle)
+}
+
+function batteryNotification(low, t) {
+  return notificationCommand(String.fromCodePoint(0xF0083),
+    fill(t("event.lowBattery"), [low.member, Math.round(low.battery)]), low.circle)
+}

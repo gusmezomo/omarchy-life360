@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "gusmezomo.life360",
+  "name": "Life360",
+  "version": "0.1.0",
+  "author": "gusmezomo",
+  "description": "Shows your Life360 circle in the bar: where everyone is, their battery, and arrivals and departures.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Life360",
+    "description": "Where your Life360 circle is",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "notifyArrive": true,
+      "notifyLeave": true,
+      "notifyLowBattery": true
+    },
+    "schema": [
+      {
+        "key": "notifyArrive",
+        "type": "boolean",
+        "label": "Notify when someone arrives at a place",
+        "defaultValue": true
+      },
+      {
+        "key": "notifyLeave",
+        "type": "boolean",
+        "label": "Notify when someone leaves a place",
+        "defaultValue": true
+      },
+      {
+        "key": "notifyLowBattery",
+        "type": "boolean",
+        "label": "Notify when someone's battery is low",
+        "defaultValue": true
+      }
+    ]
+  }
+}
