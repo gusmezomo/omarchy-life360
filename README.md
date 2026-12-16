@@ -15,7 +15,7 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
   | Driving | `driving · 42 km/h · Example Ave` |
   | Phone offline | `no connection · Home` (last known place) |
   | Phone quiet for 30 minutes or more | an extra line, `last seen 40 min ago` |
-  | Something is off on the phone | the reason, such as `location is off on the phone` |
+  | Data missing, and Life360 reports a problem on the phone | the problem, such as `location is off on the phone` |
 
 - **Notifications** when someone arrives, leaves, or drops to 15% battery. Each can be turned off.
 - **Recent activity:** the last five arrivals and departures.
@@ -165,7 +165,7 @@ journalctl --user -u life360d -f
 
 **"Token expired".** Get a new token, save it again (steps 2 and 3) and run `systemctl --user restart life360d`.
 
-**Someone's battery doesn't show.** Their phone isn't reporting it to Life360, often because location is off. The line under their status gives the reason when Life360 knows it.
+**Someone's battery doesn't show.** Their phone isn't reporting it to Life360 at the moment, and it often comes back by itself. If Life360 reports a problem on the phone, the line under their status shows it.
 
 **"Life360 asked for a pause".** Too many requests. The service waits 10 to 30 minutes and then polls more slowly for an hour, by itself. Avoid running `--check` meanwhile, since it doesn't wait and can prolong the block.
 

@@ -191,10 +191,13 @@ function issueText(member, t) {
   return member.issueTitle
 }
 
-// The line under the status: why the data may be incomplete, and how old it is.
+// The line under the status: how old the data is, and why some is missing.
+// Life360 can keep reporting an issue while the phone sends everything, so it
+// is only worth showing when something is in fact missing.
 function noteText(member, now, t) {
-  var issue = issueText(member, t)
   var seen = seenText(member, now, t)
+  var incomplete = seen !== "" || member.battery === null || !(member.place || member.address)
+  var issue = incomplete ? issueText(member, t) : ""
   return issue && seen ? fill(t("member.pair"), [issue, seen]) : issue || seen
 }
 

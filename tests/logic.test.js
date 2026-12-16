@@ -230,9 +230,12 @@ test("isServiceOn", () => {
 test("noteText gives the phone's problem and the age", () => {
   const note = extra => L.noteText(member(extra), NOW, t)
   eq(note(), "")
-  eq(note({ issue: "ls", issueTitle: "Location Services Off" }), "localização desligada no celular")
+  eq(note({ issue: "ls" }), "", "nothing is missing")
+  eq(note({ issue: "ls", battery: null }), "localização desligada no celular")
+  eq(note({ issue: "ls", place: "", address: "" }), "localização desligada no celular")
+  eq(note({ battery: null }), "")
   eq(note({ issue: "ls", updatedAt: NOW - 3600 }), "localização desligada no celular · visto há 1 h")
-  eq(note({ issue: "new", issueTitle: "Something Off" }), "Something Off")
+  eq(note({ issue: "new", issueTitle: "Something Off", battery: null }), "Something Off")
   eq(note({ updatedAt: NOW - 3600 }), "visto há 1 h")
 })
 
