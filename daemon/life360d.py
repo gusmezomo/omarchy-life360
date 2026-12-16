@@ -7,6 +7,7 @@ Todos os horários do snapshot são epoch em segundos.
 """
 
 import argparse
+import hashlib
 import http.client
 import json
 import logging
@@ -43,6 +44,11 @@ COOLDOWN_FACTOR = 4
 AUTH_RETRY = 30 * 60
 STRUCTURE_ERROR_RETRY = 10 * 60
 MAX_EVENTS = 50
+
+PHOTO_TIMEOUT = 10
+PHOTO_MAX_BYTES = 2 * 1024 * 1024
+PHOTO_RETRY = 60 * 60
+PHOTO_FORMAT = re.compile(rb"\xff\xd8\xff|\x89PNG\r\n\x1a\n|GIF8|RIFF.{4}WEBP", re.DOTALL)
 
 # Campos de uso interno, que ficam no arquivo mas não na saída de --once.
 PRIVATE_FIELDS = ("known", "internal")
@@ -141,6 +147,10 @@ class Config:
         self.interval = number("interval", 120, MIN_INTERVAL)
         self.battery_factor = number("batteryFactor", 2, 1)
         self.structure_refresh = number("structureRefreshHours", 6, 0) * 3600
+
+        self.notification_photos = data.get("notificationPhotos", True)
+        if not isinstance(self.notification_photos, bool):
+            raise ConfigError("notificationPhotos deve ser true ou false")
 
         circles = data.get("circles") or []
         if isinstance(circles, str):
@@ -298,6 +308,63 @@ class Client:
         return places
 
 
+# --- Fotos -----------------------------------------------------------------
+
+
+class HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class Photos:
+    """Cópia local das fotos de perfil: as notificações só aceitam arquivos locais.
+
+    As fotos ficam em outro servidor, então o token nunca vai nestes pedidos.
+    """
+
+    def __init__(self, directory, opener=None, clock=time.time):
+        self.directory = directory
+        self.opener = opener or urllib.request.build_opener(HttpsRedirect)
+        self.clock = clock
+        self.retry_at = {}
+
+    def get(self, url):
+        """Caminho da foto, baixada só na primeira vez, ou "" se não houver."""
+        if not url.startswith("https://"):
+            return ""
+        path = self.directory / hashlib.sha256(url.encode()).hexdigest()
+        if path.is_file():
+            return str(path)
+        if self.clock() < self.retry_at.get(url, 0):
+            return ""
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "life360d"})
+            with self.opener.open(request, timeout=PHOTO_TIMEOUT) as response:
+                data = response.read(PHOTO_MAX_BYTES + 1)
+            if len(data) > PHOTO_MAX_BYTES or not PHOTO_FORMAT.match(data):
+                raise ValueError("não é uma imagem aceita")
+            write_private(path, data)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            # Sem str(e), que pode citar o endereço da foto.
+            log.warning("foto de perfil não baixada (%s)", type(e).__name__)
+            self.retry_at[url] = self.clock() + PHOTO_RETRY
+            return ""
+        return str(path)
+
+    def keep_only(self, paths):
+        """Apaga as fotos que ninguém usa mais."""
+        try:
+            for path in self.directory.iterdir():
+                if str(path) not in paths:
+                    path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log.warning("fotos antigas não apagadas: %s", e.strerror)
+
+
 # --- Lugares ---------------------------------------------------------------
 
 
@@ -338,6 +405,7 @@ def build_member(raw, places):
         "name": f"{first} {last}".strip(),
         "firstName": first,
         "avatar": to_text(raw.get("avatar")),
+        "photo": "",  # cópia local do avatar, preenchida pelo Service
         "lat": lat,
         "lng": lng,
         "accuracy": to_float(loc.get("accuracy")),
@@ -412,20 +480,24 @@ def load_state(path):
     return state
 
 
-def save_state(path, state):
+def write_private(path, data):
     """Gravação atômica: diretório 0700, arquivo 0600."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)  # já nasce 0600
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def save_state(path, state):
+    write_private(path, json.dumps(state, ensure_ascii=False).encode())
 
 
 def public_state(state):
@@ -437,10 +509,11 @@ def public_state(state):
 
 class Service:
     def __init__(self, config, client, state_path=None, clock=time.time, battery=on_battery,
-                 reload_config=None):
+                 reload_config=None, photo_opener=None):
         self.config = config
         self.client = client
         self.state_path = state_path or STATE_PATH
+        self.photos = Photos(self.state_path.parent / "photos", photo_opener, clock)
         self.clock = clock
         self.battery = battery
         self.reload_config = reload_config
@@ -489,6 +562,7 @@ class Service:
         try:
             self._refresh_token()
             notes = self._refresh_structure(now) + self._poll_members(now)
+            self._update_photos()
             state.update(status="ok", message="; ".join(notes), lastSuccessAt=int(now))
             delay = self._interval(now)
         except RateLimited as e:
@@ -607,6 +681,15 @@ class Service:
         if errors and not fetched:
             raise errors[0]
         return [f"membros desatualizados em {len(errors)} círculo(s): {errors[0]}"] if errors else []
+
+    def _update_photos(self):
+        members = [m for c in self.state["circles"] for m in c["members"] if isinstance(m, dict)]
+        for member in members:
+            if self.stop.is_set():
+                return
+            wanted = self.config.notification_photos
+            member["photo"] = self.photos.get(to_text(member.get("avatar"))) if wanted else ""
+        self.photos.keep_only({m["photo"] for m in members})
 
     def _track(self, circles, skipped_ids, now):
         """Compara o lugar de cada pessoa com o anterior e registra os eventos.

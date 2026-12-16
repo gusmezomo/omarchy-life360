@@ -180,9 +180,9 @@ test("eventsToNotify: a reset history starts over quietly", () => {
 })
 
 test("notificationCommand keeps Life360 text out of the options", () => {
-  const cmd = L.eventNotification(event(1, "arrive", { member: "--image=http://x", circle: "--exec" }), t)
+  const cmd = L.eventNotification(event(1, "arrive", { member: "--image=http://x", circle: "--exec" }), "", t)
   eq(cmd.slice(5), ["image=http://x chegou em Casa", "exec"])
-  eq(L.eventNotification(event(1), t).slice(3), ["-u", "normal", "Ana chegou em Casa", "Família"])
+  eq(L.eventNotification(event(1), "", t).slice(3), ["-u", "normal", "Ana chegou em Casa", "Família"])
 })
 
 const low = (lib, battery, extra, enabled, updatedAt = NOW) => {
@@ -222,6 +222,17 @@ test("lowBatteriesToNotify: first read, unknown level, setting and late monitor"
 
 test("batteryNotification", () => {
   eq(L.batteryNotification({ member: "Ana", battery: 12, circle: "Família" }, t).slice(5), ["Ana está com 12% de bateria", "Família"])
+})
+
+test("notifications carry the person's photo when there is one", () => {
+  const photo = "/home/x/.local/state/life360/photos/abc"
+  const s = state({ circles: [
+    { id: "c1", name: "F", members: [rawMember()] },
+    { id: "c2", name: "G", members: [rawMember({ photo }), rawMember({ id: "m2", photo: "https://x/a.png" })] }
+  ], events: [event(1)] })
+  eq([L.photoOf(s, s.events[0].memberId), L.photoOf(s, "m2"), L.photoOf(s, "gone")], [photo, "", ""])
+  eq(L.eventNotification(event(1), photo, t).slice(5), ["--image", photo, "Ana chegou em Casa", "Família"])
+  eq(L.batteryNotification({ member: "Ana", battery: 12, circle: "F", photo }, t).slice(5, 7), ["--image", photo])
 })
 
 test("seenText only when the phone has been quiet", () => {

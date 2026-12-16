@@ -71,7 +71,7 @@ class FakeOpener:
         status, body, headers = self.routes[path]
         if isinstance(body, Exception):
             raise body
-        raw = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        raw = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
         message = Message()
         for key, value in headers.items():
             message[key] = value
@@ -98,7 +98,8 @@ class Base(unittest.TestCase):
     def service(self, config=None, **kwargs):
         clock = lambda: self.now  # noqa: E731
         client = d.Client(TOKEN, self.api, clock)
-        return d.Service(d.Config({"interval": 60, **(config or {})}, {}), client, self.path, clock, lambda: self.battery, **kwargs)
+        return d.Service(d.Config({"interval": 60, **(config or {})}, {}), client, self.path, clock, lambda: self.battery,
+                         photo_opener=self.api, **kwargs)
 
     def poll(self, service, *members, after=60):
         self.api.set(members_path(), {"members": list(members)})
@@ -431,6 +432,65 @@ class StateTest(Base):
         self.assertEqual(set(d.public_state(d.new_state())), {
             "version", "status", "message", "updatedAt", "lastSuccessAt", "nextPollAt", "slowUntil",
             "circles", "events", "seq"})
+
+
+class PhotoTest(Base):
+    URL = "https://fotos.example/a.jpeg"
+    JPEG = b"\xff\xd8\xff\xe0foto"
+
+    def photo(self, service):
+        return service.state["circles"][0]["members"][0]["photo"]
+
+    def test_downloaded_once_without_token(self):
+        s = self.service()
+        self.api.set(self.URL, self.JPEG)
+        self.poll(s, member() | {"avatar": self.URL})
+        path = Path(self.photo(s))
+        self.assertEqual(path.read_bytes(), self.JPEG)
+        self.assertEqual(path.parent, self.path.parent / "photos")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        request = self.api.requests[-1]
+        self.assertEqual(request.full_url, self.URL)
+        self.assertNotIn(TOKEN, str(request.header_items()))
+        self.poll(s, member() | {"avatar": self.URL})
+        self.assertNotIn(self.URL, self.api.calls)
+        self.assertEqual(self.photo(s), str(path))
+        self.poll(s, member())
+        self.assertEqual((self.photo(s), path.exists()), ("", False), "foto sem uso é apagada")
+
+    def test_failure_does_not_affect_the_poll(self):
+        for body, status in ((b"<html>", 200), (self.JPEG + b"x" * d.PHOTO_MAX_BYTES, 200), (b"", 404), (OSError(), 200)):
+            s = self.service()
+            self.api.set(self.URL, body, status)
+            self.assertTrue(self.poll(s, member() | {"avatar": self.URL}))
+            self.assertEqual(self.photo(s), "")
+            self.poll(s, member() | {"avatar": self.URL})
+            self.assertNotIn(self.URL, self.api.calls, "espera antes de tentar de novo")
+            self.poll(s, member() | {"avatar": self.URL}, after=d.PHOTO_RETRY)
+            self.assertIn(self.URL, self.api.calls)
+
+    def test_turned_off(self):
+        self.api.set(self.URL, self.JPEG)
+        s = self.service()
+        self.poll(s, member() | {"avatar": self.URL})
+        path = Path(self.photo(s))
+        s = self.service({"notificationPhotos": False})
+        self.poll(s, member() | {"avatar": self.URL})
+        self.assertNotIn(self.URL, self.api.calls)
+        self.assertEqual((self.photo(s), path.exists()), ("", False), "as cópias antigas são apagadas")
+        self.assertIs(d.Config({}, {}).notification_photos, True)
+        with self.assertRaises(d.ConfigError):
+            d.Config({"notificationPhotos": "false"}, {})
+
+    def test_only_https(self):
+        s = self.service()
+        for url in ("http://fotos.example/a.jpeg", "file:///etc/passwd"):
+            self.assertTrue(self.poll(s, member() | {"avatar": url}))
+            self.assertEqual(self.photo(s), "")
+        redirect = d.HttpsRedirect().redirect_request
+        request = urllib.request.Request(self.URL)
+        self.assertIsNone(redirect(request, None, 301, "", {}, "http://fotos.example/a.jpeg"))
+        self.assertIsNotNone(redirect(request, None, 301, "", {}, "https://outro.example/a.jpeg"))
 
 
 class ConfigTest(Base):

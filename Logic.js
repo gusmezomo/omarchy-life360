@@ -57,6 +57,11 @@ function readList(list, max, read) {
   return list.slice(0, max).filter(isPlainObject).map(read).filter(function(v) { return v !== null })
 }
 
+// An absolute path, or "".
+function localPath(v) {
+  return typeof v === "string" && v.length <= 1024 && /^\/[^\x00-\x1f\x7f]+$/.test(v) ? v : ""
+}
+
 function readMember(raw) {
   if (!text(raw.id)) return null
   var avatar = typeof raw.avatar === "string" ? raw.avatar : ""
@@ -65,6 +70,7 @@ function readMember(raw) {
     name: text(raw.name) || text(raw.firstName),
     firstName: text(raw.firstName) || text(raw.name),
     avatar: avatar.length <= MAX_URL && /^https:\/\/\S+$/i.test(avatar) ? avatar : "",
+    photo: localPath(raw.photo),
     place: text(raw.place),
     address: text(raw.address),
     since: number(raw.since),
@@ -89,7 +95,7 @@ function readEvent(raw) {
   if (id === null || (raw.kind !== "arrive" && raw.kind !== "leave")) return null
   return {
     id: id, ts: number(raw.ts) || 0, kind: raw.kind,
-    circle: text(raw.circle), member: text(raw.member), place: text(raw.place)
+    circle: text(raw.circle), memberId: text(raw.memberId), member: text(raw.member), place: text(raw.place)
   }
 }
 
@@ -282,7 +288,17 @@ function eventsToNotify(state, settings) {
   })
 }
 
-// Members whose battery has just become low, as { member, battery, circle }.
+// Local picture of a member, or "" when there is none.
+function photoOf(state, memberId) {
+  for (var i = 0; i < state.circles.length; i++) {
+    var members = state.circles[i].members
+    for (var j = 0; j < members.length; j++)
+      if (members[j].id === memberId && members[j].photo) return members[j].photo
+  }
+  return ""
+}
+
+// Members whose battery has just become low, as { member, battery, circle, photo }.
 // Each is returned once, until the phone charges again. Like events, the first
 // read only takes note.
 function lowBatteriesToNotify(state, enabled) {
@@ -297,7 +313,7 @@ function lowBatteriesToNotify(state, enabled) {
     circle.members.forEach(function(m) {
       if (isLowBattery(m)) {
         if (!first && !lowBatteryIds[m.id] && enabled !== false)
-          out.push({ member: m.firstName, battery: m.battery, circle: circle.name })
+          out.push({ member: m.firstName, battery: m.battery, circle: circle.name, photo: m.photo })
         lowBatteryIds[m.id] = true
       } else if (m.charging || m.battery > BATTERY_RECOVERED) {
         delete lowBatteryIds[m.id]
@@ -309,16 +325,18 @@ function lowBatteriesToNotify(state, enabled) {
 
 // Arguments for omarchy-notification-send. It reads options before the
 // headline and after it, so text from Life360 must not begin with a dash.
-function notificationCommand(glyph, headline, circle) {
+// The glyph shows when there is no photo or it doesn't load.
+function notificationCommand(glyph, photo, headline, circle) {
   function plain(s) { return s.replace(/^[\s-]+/, "") }
-  return ["omarchy-notification-send", "-g", glyph, "-u", "normal", plain(headline) || "Life360", plain(circle)]
+  return ["omarchy-notification-send", "-g", glyph, "-u", "normal"]
+    .concat(photo ? ["--image", photo] : [], [plain(headline) || "Life360", plain(circle)])
 }
 
-function eventNotification(event, t) {
-  return notificationCommand(String.fromCodePoint(0xF034E), eventText(event, t), event.circle)
+function eventNotification(event, photo, t) {
+  return notificationCommand(String.fromCodePoint(0xF034E), photo, eventText(event, t), event.circle)
 }
 
 function batteryNotification(low, t) {
-  return notificationCommand(String.fromCodePoint(0xF0083),
+  return notificationCommand(String.fromCodePoint(0xF0083), low.photo,
     fill(t("event.lowBattery"), [low.member, Math.round(low.battery)]), low.circle)
 }

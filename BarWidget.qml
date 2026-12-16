@@ -84,7 +84,10 @@ BarWidget {
       notifyArrive: setting("notifyArrive", true),
       notifyLeave: setting("notifyLeave", true)
     })
-    for (var i = 0; i < events.length; i++) Util.execArgv(Logic.eventNotification(events[i], strings.t))
+    for (var i = 0; i < events.length; i++) {
+      var photo = Logic.photoOf(snapshot, events[i].memberId)
+      Util.execArgv(Logic.eventNotification(events[i], photo, strings.t))
+    }
     var low = Logic.lowBatteriesToNotify(snapshot, setting("notifyLowBattery", true))
     for (var j = 0; j < low.length; j++) Util.execArgv(Logic.batteryNotification(low[j], strings.t))
   }

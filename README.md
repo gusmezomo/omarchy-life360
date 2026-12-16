@@ -17,7 +17,7 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
   | Phone quiet for 30 minutes or more | an extra line, `last seen 40 min ago` |
   | Data missing, and Life360 reports a problem on the phone | the problem, such as `location is off on the phone` |
 
-- **Notifications** when someone arrives, leaves, or drops to 15% battery. Each can be turned off.
+- **Notifications** when someone arrives, leaves, or drops to 15% battery, with their photo. Each can be turned off.
 - **Recent activity:** the last five arrivals and departures.
 - **A switch to stop everything.** "Automatic updates" in the popup turns the background service off and on, and the choice survives a reboot.
 - **Gentle on the API.** It polls every two minutes, less often on battery, and backs off when Life360 asks it to.
@@ -27,7 +27,7 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
 
 There are two parts:
 
-- **`life360d`**, a small Python service that polls Life360 and writes `~/.local/state/life360/state.json`. It runs as a systemd user service.
+- **`life360d`**, a small Python service that polls Life360 and writes `~/.local/state/life360/state.json`. It also keeps a copy of each profile picture there, for the notifications, unless you [turn that off](#service). It runs as a systemd user service.
 - **The bar widget**, which only reads that file. The one thing it downloads is the profile pictures, while the popup is open.
 
 ## Requirements
@@ -122,6 +122,16 @@ These go in `~/.config/life360/config.json`. Apply changes with `systemctl --use
 | `batteryFactor` | `2` | Multiplies the interval while the laptop is on battery |
 | `structureRefreshHours` | `6` | How often to refresh the list of circles and places |
 | `circles` | all | Circles to show, by name or id, such as `["Family"]` |
+| `notificationPhotos` | `true` | Show the person's photo in notifications. With `false`, the service downloads no pictures and deletes the ones it had. |
+
+For example, to get notifications without photos:
+
+```json
+{
+  "token": "...",
+  "notificationPhotos": false
+}
+```
 
 A short interval makes it more likely that Life360 blocks you for a while.
 
@@ -129,6 +139,7 @@ A short interval makes it more likely that Life360 blocks you for a while.
 
 - The token stays in `~/.config/life360/config.json`, and is sent only to Life360. It is never written to the log.
 - The state file holds your circle's current locations and the last 50 arrivals and departures. Only your user can read it.
+- Profile pictures are downloaded from the address Life360 gives, without your token, and kept beside the state file.
 - Nothing is sent anywhere else.
 
 ## Update
