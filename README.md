@@ -17,8 +17,8 @@ Shows your Life360 circle in the Omarchy bar: where everyone is, what they are d
   | Phone quiet for 30 minutes or more | an extra line, `last seen 40 min ago` |
   | Data missing, and Life360 reports a problem on the phone | the problem, such as `location is off on the phone` |
 
-- **Notifications** when someone arrives, leaves, or drops to 15% battery, with their photo. Each can be turned off.
-- **Recent activity:** the last five arrivals and departures.
+- **Notifications** when someone arrives, leaves, finishes a drive, or drops to 15% battery, with their photo. Each can be turned off.
+- **Recent activity:** the last five arrivals, departures and finished drives.
 - **A switch to stop everything.** "Automatic updates" in the popup turns the background service off and on, and the choice survives a reboot.
 - **Gentle on the API.** It polls every two minutes, less often on battery, and backs off when Life360 asks it to.
 - **Follows Omarchy:** theme colors, fonts and language (English and Brazilian Portuguese).
@@ -107,7 +107,10 @@ omarchy bar set gusmezomo.life360 notifyArrive false --json
 |---|---|---|
 | `notifyArrive` | `true` | Notify when someone arrives at a place |
 | `notifyLeave` | `true` | Notify when someone leaves a place |
+| `notifyDriveEnd` | `true` | Notify when someone finishes a drive, with the street |
 | `notifyLowBattery` | `true` | Notify when a battery drops to 15% |
+
+The end of a drive is noticed a few minutes late, to tell it from a stop at a traffic light. At a saved place you get the arrival instead, and a very short drive can go unnoticed.
 
 Keep the `--json`: without it, `false` is saved as text and the notification stays on.
 
@@ -138,7 +141,7 @@ A short interval makes it more likely that Life360 blocks you for a while.
 ## Privacy
 
 - The token stays in `~/.config/life360/config.json`, and is sent only to Life360. It is never written to the log.
-- The state file holds your circle's current locations and the last 50 arrivals and departures. Only your user can read it.
+- The state file holds your circle's current locations and the last 50 of those events. Only your user can read it.
 - Profile pictures are downloaded from the address Life360 gives, without your token, and kept beside the state file.
 - Nothing is sent anywhere else.
 

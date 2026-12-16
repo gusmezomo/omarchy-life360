@@ -83,7 +83,8 @@ BarWidget {
     refreshTimer.schedule()
     var events = Logic.eventsToNotify(snapshot, {
       notifyArrive: setting("notifyArrive", true),
-      notifyLeave: setting("notifyLeave", true)
+      notifyLeave: setting("notifyLeave", true),
+      notifyDriveEnd: setting("notifyDriveEnd", true)
     })
     for (var i = 0; i < events.length; i++) {
       var photo = Logic.photoOf(snapshot, events[i].memberId)

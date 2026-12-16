@@ -20,6 +20,7 @@
   "issue.motion": "motion & fitness is off on the phone",
   "event.arrive": "%1 arrived at %2",
   "event.leave": "%1 left %2",
+  "event.driveEnd": "%1 finished the drive",
   "event.lowBattery": "%1's battery is at %2%",
   "tooltip.ok": "Life360: %1",
   "service": "Automatic updates",

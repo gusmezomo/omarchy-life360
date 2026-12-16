@@ -20,6 +20,7 @@
   "issue.motion": "movimento e atividade física desligados no celular",
   "event.arrive": "%1 chegou em %2",
   "event.leave": "%1 saiu de %2",
+  "event.driveEnd": "%1 terminou o percurso",
   "event.lowBattery": "%1 está com %2% de bateria",
   "tooltip.ok": "Life360: %1",
   "service": "Atualização automática",

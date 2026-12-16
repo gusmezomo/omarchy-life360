@@ -7,6 +7,8 @@
 // lookup: a function from key to string.
 
 var STATUSES = ["starting", "ok", "rate_limited", "auth_error", "error"]
+// Kinds of event, and the setting that turns each notification off.
+var EVENT_SETTINGS = { arrive: "notifyArrive", leave: "notifyLeave", driveEnd: "notifyDriveEnd" }
 var MAX_TEXT = 200
 var MAX_URL = 2048
 var MAX_CIRCLES = 20
@@ -92,7 +94,7 @@ function readCircle(raw) {
 
 function readEvent(raw) {
   var id = number(raw.id)
-  if (id === null || (raw.kind !== "arrive" && raw.kind !== "leave")) return null
+  if (id === null || !EVENT_SETTINGS.hasOwnProperty(raw.kind)) return null
   return {
     id: id, ts: number(raw.ts) || 0, kind: raw.kind,
     circle: text(raw.circle), memberId: text(raw.memberId), member: text(raw.member), place: text(raw.place)
@@ -223,7 +225,7 @@ function isLowBattery(member) {
 }
 
 function eventText(event, t) {
-  return fill(t(event.kind === "arrive" ? "event.arrive" : "event.leave"), [event.member, event.place])
+  return fill(t("event." + event.kind), [event.member, event.place])
 }
 
 // Whether `systemctl is-active` output means the service is on. It reads
@@ -284,7 +286,7 @@ function eventsToNotify(state, settings) {
   if (previous === null || newest <= previous) return []
   var wanted = settings || {}
   return state.events.filter(function(e) {
-    return e.id > previous && (e.kind === "arrive" ? wanted.notifyArrive : wanted.notifyLeave) !== false
+    return e.id > previous && wanted[EVENT_SETTINGS[e.kind]] !== false
   })
 }
 
@@ -332,8 +334,10 @@ function notificationCommand(glyph, photo, headline, circle) {
     .concat(photo ? ["--image", photo] : [], [plain(headline) || "Life360", plain(circle)])
 }
 
+// The end of a drive says where under the headline, as streets are long.
 function eventNotification(event, photo, t) {
-  return notificationCommand(String.fromCodePoint(0xF034E), photo, eventText(event, t), event.circle)
+  var detail = event.kind === "driveEnd" && event.place ? event.place : event.circle
+  return notificationCommand(String.fromCodePoint(0xF034E), photo, eventText(event, t), detail)
 }
 
 function batteryNotification(low, t) {

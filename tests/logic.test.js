@@ -179,6 +179,16 @@ test("eventsToNotify: a reset history starts over quietly", () => {
   eq(ids(lib, [event(1), event(2)], {}, NOW + 120), [2])
 })
 
+test("the end of a drive names the street, and has its own setting", () => {
+  const end = event(2, "driveEnd", { place: "Rua A, 1" })
+  eq(L.eventNotification(end, "", t).slice(5), ["Ana terminou o percurso", "Rua A, 1"])
+  eq(L.eventNotification(event(2, "driveEnd", { place: "" }), "", t).slice(5), ["Ana terminou o percurso", "Família"])
+  const lib = load()
+  ids(lib, [event(1)], {})
+  eq(ids(lib, [event(1), end], { notifyDriveEnd: false }), [])
+  eq(ids(lib, [event(1), end, event(3, "driveEnd")], { notifyArrive: false }), [3])
+})
+
 test("notificationCommand keeps Life360 text out of the options", () => {
   const cmd = L.eventNotification(event(1, "arrive", { member: "--image=http://x", circle: "--exec" }), "", t)
   eq(cmd.slice(5), ["image=http://x chegou em Casa", "exec"])

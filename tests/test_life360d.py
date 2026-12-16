@@ -133,6 +133,28 @@ class PlaceTest(Base):
         self.assertEqual(self.events(s)[2:], [("leave", "Trabalho"), ("arrive", "Casa")])
         self.assertEqual([e["id"] for e in s.state["events"]], [1, 2, 3, 4])
 
+    def test_drive_end(self):
+        s = self.service()
+        self.poll(s, member(isDriving="1"), after=120)
+        self.poll(s, member(), after=120)
+        self.poll(s, member(isDriving="1"), after=120)
+        self.poll(s, member(), after=120)
+        self.assertEqual(self.events(s), [], "um semáforo não encerra o percurso")
+        self.poll(s, member(), after=30)
+        self.assertEqual(self.events(s), [])
+        s = self.service()  # continua após reiniciar
+        self.poll(s, member(), after=90)
+        self.assertEqual(self.events(s), [("driveEnd", "Rua A, 1")])
+        self.poll(s, member(), after=120)
+        self.assertEqual(len(self.events(s)), 1)
+
+    def test_drive_to_a_saved_place_is_only_an_arrival(self):
+        s = self.service()
+        self.poll(s, member(isDriving="1"), after=120)
+        for _ in range(3):
+            self.poll(s, member("Casa"), after=120)
+        self.assertEqual(self.events(s), [("arrive", "Casa")])
+
     def test_keeps_last_50_events(self):
         s = self.service()
         for i in range(31):

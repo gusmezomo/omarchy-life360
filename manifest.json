@@ -20,6 +20,7 @@
     "defaults": {
       "notifyArrive": true,
       "notifyLeave": true,
+      "notifyDriveEnd": true,
       "notifyLowBattery": true
     },
     "schema": [
@@ -33,6 +34,12 @@
         "key": "notifyLeave",
         "type": "boolean",
         "label": "Notify when someone leaves a place",
+        "defaultValue": true
+      },
+      {
+        "key": "notifyDriveEnd",
+        "type": "boolean",
+        "label": "Notify when someone finishes a drive",
         "defaultValue": true
       },
       {

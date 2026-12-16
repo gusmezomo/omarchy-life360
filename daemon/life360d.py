@@ -44,6 +44,7 @@ COOLDOWN_FACTOR = 4
 AUTH_RETRY = 30 * 60
 STRUCTURE_ERROR_RETRY = 10 * 60
 MAX_EVENTS = 50
+DRIVE_END_AFTER = 90  # parado por menos que isso pode ser só um semáforo
 
 PHOTO_TIMEOUT = 10
 PHOTO_MAX_BYTES = 2 * 1024 * 1024
@@ -51,7 +52,7 @@ PHOTO_RETRY = 60 * 60
 PHOTO_FORMAT = re.compile(rb"\xff\xd8\xff|\x89PNG\r\n\x1a\n|GIF8|RIFF.{4}WEBP", re.DOTALL)
 
 # Campos de uso interno, que ficam no arquivo mas não na saída de --once.
-PRIVATE_FIELDS = ("known", "internal")
+PRIVATE_FIELDS = ("known", "drives", "internal")
 
 log = logging.getLogger("life360d")
 
@@ -411,6 +412,7 @@ def build_member(raw, places):
         "accuracy": to_float(loc.get("accuracy")),
         "place": to_text(loc.get("name")) or geofence(lat, lng, places),
         "address": address or to_text(loc.get("shortAddress")),
+        "street": to_text(loc.get("address1")) or to_text(loc.get("shortAddress")),
         "since": to_int(loc.get("since")),
         "updatedAt": to_int(loc.get("timestamp")),
         # A API usa -1 para "desconhecida".
@@ -443,6 +445,7 @@ def new_state():
         "events": [],
         "seq": 0,
         "known": {},
+        "drives": {},  # quem dirigia: id -> quando parou, ou None se ainda dirige
         "internal": {"structureDueAt": 0, "structureFilter": [], "cooldownUntil": 0},
     }
 
@@ -475,6 +478,8 @@ def load_state(path):
         return state
     internal = saved.get("internal")
     state.update({k: saved[k] for k in state if k in saved and k != "internal"})
+    if not isinstance(state["drives"], dict):
+        state["drives"] = {}
     if isinstance(internal, dict):
         state["internal"].update({k: internal[k] for k in state["internal"] if k in internal})
     return state
@@ -712,21 +717,41 @@ class Service:
                 continue
             before, after = known.get(member_id), member["place"]
             known[member_id] = after
+            self._track_drive(circle, member, now)
             if before is None or before == after:
                 continue
             for kind, place in (("leave", before), ("arrive", after)):
                 if place:
-                    self.state["seq"] += 1
-                    self.state["events"].append({
-                        "id": self.state["seq"],
-                        "ts": int(now),
-                        "circle": circle["name"],
-                        "memberId": member_id,
-                        "member": member["firstName"],
-                        "kind": kind,
-                        "place": place,
-                    })
+                    self._add_event(circle, member, kind, place, now)
         del self.state["events"][:-MAX_EVENTS]
+
+    def _track_drive(self, circle, member, now):
+        """Registra o fim de um percurso depois que a pessoa fica parada um tempo."""
+        drives, member_id = self.state["drives"], member["id"]
+        if member["driving"]:
+            drives[member_id] = None
+        elif member_id in drives:
+            stopped_at = to_float(drives[member_id])
+            if member["place"]:
+                # Num lugar salvo, o aviso de chegada já conta o fim do percurso.
+                del drives[member_id]
+            elif stopped_at is None or stopped_at > now:
+                drives[member_id] = int(now)
+            elif now - stopped_at >= DRIVE_END_AFTER:
+                del drives[member_id]
+                self._add_event(circle, member, "driveEnd", member["street"], now)
+
+    def _add_event(self, circle, member, kind, place, now):
+        self.state["seq"] += 1
+        self.state["events"].append({
+            "id": self.state["seq"],
+            "ts": int(now),
+            "circle": circle["name"],
+            "memberId": member["id"],
+            "member": member["firstName"],
+            "kind": kind,
+            "place": place,
+        })
 
     # Loop
 
